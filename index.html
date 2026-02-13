@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nature Defender: Cross-Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const getFirebaseConfig = () => {
+            try {
+                return typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+            } catch (e) { return null; }
+        };
+
+        const config = getFirebaseConfig();
+        if (config) {
+            const app = initializeApp(config);
+            const auth = getAuth(app);
+            const db = getFirestore(app);
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'nature-defender-v4';
+            window.gameDB = { db, auth, appId, doc, getDoc, setDoc, updateDoc, signInWithCustomToken, signInAnonymously };
+        } else {
+            window.gameDB = "LOCAL";
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700&family=Montserrat:wght@300;400;600&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #0f172a;
+            font-family: 'Montserrat', sans-serif;
+            color: white;
+            user-select: none;
+            touch-action: none;
+        }
+
+        canvas { 
+            display: block; 
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+        }
+
+        .menu-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            backdrop-filter: blur(15px);
+        }
+
+        .hidden { display: none !important; }
+
+        .btn {
+            background: linear-gradient(135deg, #10b981, #059669);
+            padding: 14px 28px;
+            border-radius: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: 0.2s;
+            font-family: 'Unbounded', sans-serif;
+            border: 2px solid rgba(255,255,255,0.1);
+            color: white;
+            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
+            text-align: center;
+        }
+
+        .btn:active { transform: scale(0.95); }
+
+        /* Стили для выбора платформы */
+        .platform-card {
+            background: rgba(30, 41, 59, 0.5);
+            border: 2px solid rgba(255,255,255,0.1);
+            padding: 30px;
+            border-radius: 24px;
+            transition: 0.3s;
+            cursor: pointer;
+            width: 200px;
+            text-align: center;
+        }
+        .platform-card:hover {
+            border-color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+            transform: translateY(-5px);
+        }
+
+        #tower-bar {
+            position: absolute;
+            bottom: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 12px;
+            background: rgba(15, 23, 42, 0.95);
+            padding: 12px;
+            border-radius: 24px;
+            z-index: 50;
+            max-width: 95vw;
+            overflow-x: auto;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        /* Мобильная версия панели */
+        .mobile-mode #tower-bar {
+            bottom: 10px;
+            padding: 8px;
+            gap: 8px;
+        }
+        .mobile-mode .tower-btn {
+            min-width: 70px;
+            height: 85px;
+        }
+
+        .tower-btn {
+            min-width: 60px;
+            height: 75px;
+            background: #1e293b;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: 0.2s;
+        }
+        .tower-btn.active { border-color: #10b981; background: #064e3b; transform: scale(1.1); }
+
+        .hud-item {
+            background: rgba(15, 23, 42, 0.85);
+            padding: 8px 14px;
+            border-radius: 16px;
+            font-weight: 700;
+            border: 1px solid rgba(255,255,255,0.1);
+            font-size: 0.9rem;
+        }
+
+        .bg-animate {
+            background: linear-gradient(-45deg, #0f172a, #1e1b4b, #064e3b, #1e293b);
+            background-size: 400% 400%;
+            animation: gradient 15s ease infinite;
+        }
+
+        @keyframes gradient {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+    </style>
+</head>
+<body class="bg-animate">
+
+    <!-- Выбор платформы -->
+    <div id="platform-selector" class="menu-overlay">
+        <h2 class="text-3xl font-bold mb-10 text-emerald-400 uppercase tracking-widest">Выберите устройство</h2>
+        <div class="flex gap-6">
+            <div class="platform-card" onclick="selectPlatform('pc')">
+                <div class="text-5xl mb-4">💻</div>
+                <div class="font-bold">КОМПЬЮТЕР</div>
+                <div class="text-xs opacity-50 mt-2">Мышь и клавиши</div>
+            </div>
+            <div class="platform-card" onclick="selectPlatform('mobile')">
+                <div class="text-5xl mb-4">📱</div>
+                <div class="font-bold">ТЕЛЕФОН</div>
+                <div class="text-xs opacity-50 mt-2">Сенсорное управление</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Загрузка -->
+    <div id="loading-screen" class="menu-overlay hidden">
+        <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-emerald-500 mb-4"></div>
+        <p class="font-bold tracking-widest text-sm uppercase" id="loading-text">Загрузка данных...</p>
+    </div>
+
+    <!-- Главное меню -->
+    <div id="main-menu" class="menu-overlay hidden">
+        <h1 class="text-5xl md:text-7xl font-bold mb-2 text-emerald-500 text-center drop-shadow-2xl" style="font-family: 'Unbounded'">ЛЕСНОЙ РУБЕЖ</h1>
+        <p class="mb-10 text-emerald-300 opacity-70 tracking-[0.3em] text-xs">CROSS-PLATFORM</p>
+        <div class="flex flex-col gap-4 w-64">
+            <button class="btn" onclick="openLevels()">Играть</button>
+            <button class="btn bg-purple-600" style="background: linear-gradient(135deg, #9333ea, #6b21a8)" onclick="openShop()">Магазин</button>
+            <button class="btn bg-gray-600" style="background: #334155" onclick="openPromocode()">Промокоды</button>
+            <p class="text-[9px] text-center opacity-40 mt-4" id="user-id-display"></p>
+        </div>
+    </div>
+
+    <!-- Магазин -->
+    <div id="shop-menu" class="menu-overlay hidden">
+        <h2 class="text-3xl font-bold mb-6 text-center">МАГАЗИН (⭐ <span id="shop-stars">0</span>)</h2>
+        <div class="flex gap-4 mb-6">
+            <button class="btn py-2 text-xs" onclick="switchShopTab('towers')">Пушки</button>
+            <button class="btn py-2 text-xs bg-indigo-600" onclick="switchShopTab('skins')">Скины</button>
+        </div>
+        <div id="shop-items-container" class="grid grid-cols-2 md:grid-cols-3 gap-4 w-full max-w-2xl px-6 max-h-[50vh] overflow-y-auto"></div>
+        <button class="btn mt-8" onclick="backToMenu('shop-menu')">В МЕНЮ</button>
+    </div>
+
+    <!-- Уровни -->
+    <div id="level-menu" class="menu-overlay hidden">
+        <h2 class="text-3xl font-bold mb-6">ЭТАПЫ</h2>
+        <div class="grid grid-cols-4 md:grid-cols-5 gap-3 max-h-[50vh] overflow-y-auto p-4" id="levels-container"></div>
+        <button class="btn mt-8" onclick="backToMenu('level-menu')">НАЗАД</button>
+    </div>
+
+    <!-- Промокоды -->
+    <div id="promo-menu" class="menu-overlay hidden">
+        <h2 class="text-2xl font-bold mb-4">ВВЕДИТЕ КОД</h2>
+        <input type="text" id="promo-input" class="bg-slate-800 border-2 border-emerald-500 p-4 rounded-xl mb-6 text-center text-xl font-bold w-64 uppercase outline-none">
+        <div class="flex gap-4">
+            <button class="btn" onclick="applyPromo()">ОК</button>
+            <button class="btn bg-red-600" style="background: #991b1b" onclick="backToMenu('promo-menu')">ОТМЕНА</button>
+        </div>
+    </div>
+
+    <!-- Интерфейс игры -->
+    <div id="game-ui" class="hidden">
+        <div class="absolute top-4 left-4 right-4 flex justify-between pointer-events-none z-50">
+            <div class="flex gap-2 pointer-events-auto">
+                <div class="hud-item" id="hud-gold">💰 500</div>
+                <div class="hud-item" id="hud-lives">❤️ 20</div>
+            </div>
+            <div class="hud-item pointer-events-auto" id="hud-wave">Волна 1/10</div>
+        </div>
+        <button class="absolute top-20 right-4 btn py-1 px-4 text-[10px] z-50 opacity-70" onclick="endGame(false, true)">ВЫЙТИ</button>
+        <div id="tower-bar"></div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script type="module">
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Аудио движок
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    let musicStarted = false;
+
+    function playMusic() {
+        if (musicStarted || audioContext.state === 'closed') return;
+        if (audioContext.state === 'suspended') audioContext.resume();
+        musicStarted = true;
+        
+        const sequence = [261.63, 329.63, 392.00, 523.25, 440.00, 349.23];
+        const playLoop = () => {
+            let now = audioContext.currentTime;
+            sequence.forEach((f, i) => {
+                const osc = audioContext.createOscillator();
+                const gain = audioContext.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 1.5);
+                gain.gain.setValueAtTime(0, now + i * 1.5);
+                gain.gain.linearRampToValueAtTime(0.04, now + i * 1.5 + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 1.5 + 4);
+                osc.connect(gain); gain.connect(audioContext.destination);
+                osc.start(now + i * 1.5); osc.stop(now + i * 1.5 + 4);
+            });
+        };
+        playLoop();
+        setInterval(playLoop, 9000);
+    }
+
+    // Состояние игры
+    let state = {
+        platform: 'pc',
+        gameActive: false,
+        gold: 500, lives: 20, wave: 0, waveTimer: 0,
+        currentLvlId: 1,
+        towers: [], enemies: [], projectiles: [],
+        placing: null, path: [], mouse: { x: 0, y: 0 }
+    };
+
+    let progress = {
+        level: 1, stars: 0,
+        unlockedSkins: ['forest'], activeSkin: 'forest',
+        unlockedTowers: ['basic', 'fire']
+    };
+
+    const ALL_TOWERS = {
+        basic: { id: 'basic', icon: '🏹', name: 'Лучник', cost: 100, range: 140, dmg: 15, cd: 40, color: '#10b981' },
+        fire: { id: 'fire', icon: '🔥', name: 'Огонь', cost: 250, range: 110, dmg: 45, cd: 75, color: '#ef4444' },
+        ice: { id: 'ice', icon: '❄️', name: 'Мороз', cost: 300, range: 160, dmg: 10, cd: 50, color: '#3b82f6', price: 10 },
+        toxic: { id: 'toxic', icon: '🧪', name: 'Яд', cost: 400, range: 130, dmg: 5, cd: 25, color: '#a855f7', price: 20 },
+        tesla: { id: 'tesla', icon: '⚡', name: 'Тесла', cost: 650, range: 190, dmg: 30, cd: 110, color: '#eab308', price: 40 },
+        sniper: { id: 'sniper', icon: '🎯', name: 'Снайпер', cost: 800, range: 350, dmg: 150, cd: 180, color: '#94a3b8', price: 60 }
+    };
+
+    const SKINS = [
+        { id: 'forest', name: 'Лесной', color: '#10b981', price: 0 },
+        { id: 'neon', name: 'Неоновый', color: '#f43f5e', price: 15 },
+        { id: 'gold', name: 'Золотой', color: '#fbbf24', price: 50 }
+    ];
+
+    // Выбор платформы
+    window.selectPlatform = (p) => {
+        state.platform = p;
+        document.body.classList.toggle('mobile-mode', p === 'mobile');
+        document.getElementById('platform-selector').classList.add('hidden');
+        document.getElementById('loading-screen').classList.remove('hidden');
+        playMusic();
+        initCloud();
+    };
+
+    async function initCloud() {
+        if (!window.gameDB || window.gameDB === "LOCAL") {
+            startLocal(); return;
+        }
+        const { auth, db, appId, doc, getDoc, setDoc, signInAnonymously } = window.gameDB;
+        try {
+            const userCred = await signInAnonymously(auth);
+            const userDoc = doc(db, 'artifacts', appId, 'users', userCred.user.uid, 'saveData', 'progress');
+            const snap = await getDoc(userDoc);
+            if(snap.exists()) progress = { ...progress, ...snap.data() };
+            document.getElementById('user-id-display').innerText = `ID: ${userCred.user.uid}`;
+            finishLoad();
+        } catch(e) { startLocal(); }
+    }
+
+    function startLocal() {
+        const saved = localStorage.getItem('nd_save');
+        if(saved) progress = JSON.parse(saved);
+        document.getElementById('user-id-display').innerText = "LOCAL MODE";
+        finishLoad();
+    }
+
+    function finishLoad() {
+        document.getElementById('loading-screen').classList.add('hidden');
+        document.getElementById('main-menu').classList.remove('hidden');
+    }
+
+    async function save() {
+        localStorage.setItem('nd_save', JSON.stringify(progress));
+        if (window.gameDB && window.gameDB !== "LOCAL") {
+            const { db, appId, doc, setDoc, auth } = window.gameDB;
+            if (auth.currentUser) {
+                const userDoc = doc(db, 'artifacts', appId, 'users', auth.currentUser.uid, 'saveData', 'progress');
+                await setDoc(userDoc, progress);
+            }
+        }
+    }
+
+    // Меню и Навигация
+    window.backToMenu = (id) => {
+        document.getElementById(id).classList.add('hidden');
+        document.getElementById('main-menu').classList.remove('hidden');
+    };
+
+    window.openLevels = () => {
+        const cont = document.getElementById('levels-container');
+        cont.innerHTML = '';
+        for(let i=1; i<=20; i++) {
+            const isLock = i > progress.level;
+            const b = document.createElement('div');
+            b.className = `p-4 rounded-xl text-center font-bold ${isLock ? 'bg-slate-800 opacity-40' : 'bg-emerald-600 cursor-pointer hover:scale-105'}`;
+            b.innerText = i;
+            if(!isLock) b.onclick = () => startLevel(i);
+            cont.appendChild(b);
+        }
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('level-menu').classList.remove('hidden');
+    };
+
+    window.openShop = () => {
+        document.getElementById('shop-stars').innerText = progress.stars;
+        renderShop('towers');
+        document.getElementById('main-menu').classList.add('hidden');
+        document.getElementById('shop-menu').classList.remove('hidden');
+    };
+
+    window.switchShopTab = (t) => renderShop(t);
+
+    function renderShop(tab) {
+        const cont = document.getElementById('shop-items-container');
+        cont.innerHTML = '';
+        if(tab === 'towers') {
+            Object.values(ALL_TOWERS).forEach(t => {
+                const owned = progress.unlockedTowers.includes(t.id);
+                cont.appendChild(createCard(t.name, t.icon, t.price || 0, owned, false, () => buy('tower', t.id, t.price)));
+            });
+        } else {
+            SKINS.forEach(s => {
+                const owned = progress.unlockedSkins.includes(s.id);
+                const active = progress.activeSkin === s.id;
+                cont.appendChild(createCard(s.name, '🎨', s.price, owned, active, () => buy('skin', s.id, s.price)));
+            });
+        }
+    }
+
+    function createCard(name, icon, price, owned, active, cb) {
+        const d = document.createElement('div');
+        d.className = "bg-slate-800 p-4 rounded-xl text-center border border-white/5";
+        d.innerHTML = `<div class="text-3xl mb-2">${icon}</div><div class="text-[10px] font-bold mb-3 uppercase">${name}</div>
+        <button class="btn py-1 px-3 text-[9px] w-full ${owned ? (active ? 'bg-indigo-600' : 'bg-slate-600') : 'bg-emerald-600'}">
+            ${owned ? (active ? 'АКТИВНО' : 'ВЫБРАТЬ') : price + ' ⭐'}
+        </button>`;
+        d.querySelector('button').onclick = cb;
+        return d;
+    }
+
+    async function buy(type, id, price) {
+        if(type === 'tower') {
+            if(progress.unlockedTowers.includes(id)) return;
+            if(progress.stars >= price) { progress.stars -= price; progress.unlockedTowers.push(id); }
+        } else {
+            if(progress.unlockedSkins.includes(id)) { progress.activeSkin = id; }
+            else if(progress.stars >= price) { progress.stars -= price; progress.unlockedSkins.push(id); progress.activeSkin = id; }
+        }
+        await save(); renderShop(type === 'tower' ? 'towers' : 'skins');
+        document.getElementById('shop-stars').innerText = progress.stars;
+    }
+
+    // Игровой процесс
+    function startLevel(id) {
+        state.currentLvlId = id;
+        state.gold = 500 + (id * 10); state.lives = 20; state.wave = 0;
+        state.enemies = []; state.towers = []; state.projectiles = [];
+        state.gameActive = true;
+        state.path = genPath();
+        document.getElementById('level-menu').classList.add('hidden');
+        document.getElementById('game-ui').classList.remove('hidden');
+        renderTowerBar(); updateHUD();
+    }
+
+    function genPath() {
+        const w = canvas.width, h = canvas.height;
+        return [[0, h/2], [w*0.2, h*0.3], [w*0.5, h*0.7], [w*0.8, h*0.4], [w, h/2]];
+    }
+
+    function renderTowerBar() {
+        const bar = document.getElementById('tower-bar');
+        bar.innerHTML = '';
+        progress.unlockedTowers.forEach(tid => {
+            const t = ALL_TOWERS[tid];
+            const b = document.createElement('div');
+            b.className = 'tower-btn';
+            b.innerHTML = `<span class="text-xl">${t.icon}</span><span class="text-[9px] font-bold text-emerald-400 mt-1">${t.cost}</span>`;
+            b.onclick = () => {
+                state.placing = t;
+                document.querySelectorAll('.tower-btn').forEach(btn => btn.classList.remove('active'));
+                b.classList.add('active');
+            };
+            bar.appendChild(b);
+        });
+    }
+
+    function update() {
+        if(!state.gameActive) return;
+        if(state.enemies.length === 0) {
+            state.waveTimer++;
+            if(state.waveTimer > 150) {
+                if(state.wave >= 10) endGame(true); else spawnWave();
+                state.waveTimer = 0;
+            }
+        }
+        state.enemies.forEach((en, i) => {
+            const target = state.path[en.step];
+            if(!target) return;
+            const dx = target[0]-en.x, dy = target[1]-en.y, dist = Math.sqrt(dx*dx+dy*dy);
+            if(dist < 5) {
+                en.step++;
+                if(en.step >= state.path.length) { state.lives--; en.hp=0; updateHUD(); if(state.lives<=0) endGame(false); }
+            } else {
+                en.x += (dx/dist)*en.speed; en.y += (dy/dist)*en.speed;
+            }
+            if(en.hp <= 0) { state.gold += 15; updateHUD(); state.enemies.splice(i, 1); }
+        });
+        state.towers.forEach(t => {
+            t.cdNow = (t.cdNow || 0) - 1;
+            if(t.cdNow <= 0) {
+                const target = state.enemies.find(e => Math.sqrt((e.x-t.x)**2+(e.y-t.y)**2) < t.range);
+                if(target) {
+                    state.projectiles.push({ x:t.x, y:t.y, target, dmg:t.dmg, color:t.color, speed:8 });
+                    t.cdNow = t.cd;
+                }
+            }
+        });
+        state.projectiles.forEach((p, i) => {
+            const dx = p.target.x-p.x, dy = p.target.y-p.y, dist = Math.sqrt(dx*dx+dy*dy);
+            if(dist < 10 || p.target.hp <= 0) { p.target.hp -= p.dmg; state.projectiles.splice(i, 1); }
+            else { p.x += (dx/dist)*p.speed; p.y += (dy/dist)*p.speed; }
+        });
+    }
+
+    function spawnWave() {
+        state.wave++; updateHUD();
+        const hp = 50 + state.currentLvlId*20 + state.wave*15;
+        for(let i=0; i<5+state.wave; i++) {
+            setTimeout(() => {
+                if(!state.gameActive) return;
+                state.enemies.push({ x:state.path[0][0], y:state.path[0][1], hp, maxHp:hp, speed:1.5, step:1 });
+            }, i*700);
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if(!state.gameActive) return;
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 30; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(state.path[0][0], state.path[0][1]);
+        state.path.forEach(p => ctx.lineTo(p[0], p[1])); ctx.stroke();
+        if(state.placing) {
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.1)';
+            ctx.beginPath(); ctx.arc(state.mouse.x, state.mouse.y, state.placing.range, 0, Math.PI*2); ctx.fill();
+            ctx.font = "24px Arial"; ctx.fillText(state.placing.icon, state.mouse.x-12, state.mouse.y+10);
+        }
+        state.towers.forEach(t => {
+            ctx.fillStyle = SKINS.find(s => s.id === progress.activeSkin).color;
+            ctx.beginPath(); ctx.arc(t.x, t.y, 18, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = 'white'; ctx.font = "14px Arial"; ctx.fillText(t.icon, t.x-8, t.y+5);
+        });
+        state.enemies.forEach(en => {
+            ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(en.x, en.y, 10, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#000'; ctx.fillRect(en.x-10, en.y-15, 20, 3);
+            ctx.fillStyle = '#10b981'; ctx.fillRect(en.x-10, en.y-15, (en.hp/en.maxHp)*20, 3);
+        });
+        state.projectiles.forEach(p => {
+            ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI*2); ctx.fill();
+        });
+    }
+
+    function updateHUD() {
+        document.getElementById('hud-gold').innerText = `💰 ${state.gold}`;
+        document.getElementById('hud-lives').innerText = `❤️ ${state.lives}`;
+        document.getElementById('hud-wave').innerText = `Волна ${state.wave}/10`;
+    }
+
+    window.endGame = async (win, manual=false) => {
+        state.gameActive = false;
+        if(win) {
+            if(state.currentLvlId === progress.level) progress.level++;
+            progress.stars += 20; await save(); alert("ПОБЕДА!");
+        } else if(!manual) alert("ПОРАЖЕНИЕ!");
+        document.getElementById('game-ui').classList.add('hidden');
+        document.getElementById('main-menu').classList.remove('hidden');
+    }
+
+    window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; });
+    
+    const handleIn = (e) => {
+        playMusic();
+        if(!state.gameActive || !state.placing) return;
+        const x = e.clientX || e.touches[0].clientX;
+        const y = e.clientY || e.touches[0].clientY;
+        if(state.gold >= state.placing.cost) {
+            state.gold -= state.placing.cost;
+            state.towers.push({ x, y, ...state.placing });
+            state.placing = null;
+            document.querySelectorAll('.tower-btn').forEach(b => b.classList.remove('active'));
+            updateHUD();
+        }
+    };
+
+    canvas.addEventListener('mousedown', handleIn);
+    canvas.addEventListener('touchstart', handleIn);
+    canvas.addEventListener('mousemove', (e) => { state.mouse.x = e.clientX; state.mouse.y = e.clientY; });
+
+    setInterval(() => { update(); draw(); }, 1000/60);
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+</script>
+</body>
+</html>
